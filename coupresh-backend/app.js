@@ -1,4 +1,6 @@
 const express = require('express');
+const swaggerUi = require('swagger-ui-express');
+const { createOpenApiDocument } = require('./openapi');
 const sequelize = require('./config/database');
 require('./models/Student');
 require('./models/StudentProfile');
@@ -55,6 +57,13 @@ const createApp = ({
     : defaultAllowedOrigins,
 } = {}) => {
   const app = express();
+
+  app.get('/api-docs.json', (req, res) => {
+    res.json(createOpenApiDocument());
+  });
+  app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(createOpenApiDocument(), {
+    customSiteTitle: 'CouPreshFund API documentation',
+  }));
 
   const allowedOriginSet = new Set(allowedOrigins);
   app.use((req, res, next) => {

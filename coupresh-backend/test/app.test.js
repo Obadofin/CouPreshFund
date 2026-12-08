@@ -47,6 +47,38 @@ test('health and readiness endpoints report API and database status', async () =
   });
 });
 
+test('serves interactive API documentation and a complete OpenAPI document', async () => {
+  const app = createApp({ database: { authenticate: async () => {} } });
+
+  await withServer(app, async (baseUrl) => {
+    const ui = await fetch(`${baseUrl}/api-docs/`);
+    assert.equal(ui.status, 200);
+    assert.match(await ui.text(), /swagger-ui/);
+
+    const response = await fetch(`${baseUrl}/api-docs.json`);
+    assert.equal(response.status, 200);
+    const document = await response.json();
+    assert.equal(document.openapi, '3.0.3');
+    assert.equal(document.servers[0].url, '/');
+    const operationCount = Object.values(document.paths)
+      .reduce((total, path) => total + Object.keys(path).length, 0);
+    assert.equal(operationCount, 74);
+    assert.deepEqual(
+      document.paths['/api/v1/auth/register'].post.requestBody.content['application/json'].example,
+      {
+        fullName: 'Alex Student',
+        email: 'student@example.com',
+        phone: '+2348012345678',
+        password: 'Example123!',
+      },
+    );
+    assert.equal(
+      document.paths['/api/v1/students/me/dashboard'].get.responses['200'].content['application/json'].example.savings.totalSaved,
+      2500,
+    );
+  });
+});
+
 test('allows configured browser origins and handles CORS preflight', async () => {
   const app = createApp({
     database: { authenticate: async () => {} },

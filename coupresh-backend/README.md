@@ -46,6 +46,31 @@ For deployment, set `CORS_ORIGINS` to the exact origins of both browser apps (th
 
 All routes are versioned under `/api/v1`.
 
+### Interactive Swagger documentation
+
+When the backend is running, open `/api-docs` for the interactive Swagger UI or
+`/api-docs.json` for the OpenAPI 3.0.3 document. The Swagger UI uses the same
+host that serves it. The specification includes every registered API route,
+request-body schemas/examples, and representative response examples.
+
+The currently reachable Render backend host is
+`https://coupreshfund-backend.onrender.com`; its `/api/v1/health` endpoint
+returned HTTP 200 when checked on 2026-12-08. Use
+`https://coupreshfund-backend.onrender.com/api/v1` as the API base URL. Confirm
+with the deployment owner that this service uses an isolated staging database
+before running write tests. The Swagger routes in this change are not deployed
+there yet: `/api-docs` and `/api-docs.json` currently return HTTP 404. They will
+be available at `https://coupreshfund-backend.onrender.com/api-docs` and
+`https://coupreshfund-backend.onrender.com/api-docs.json` after this backend
+change is deployed.
+
+There are no shared test-user credentials in this repository. A student can
+register using `POST /api/v1/auth/register`, verify the code delivered to a
+mailbox they can access, and then sign in using `POST /api/v1/auth/login`.
+Codes are delivered by email and are not exposed in API responses. Admin
+accounts are provisioned separately through the trusted-terminal script; do
+not use an admin account as a general test user.
+
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
 | `GET` | `/api/v1/health` | Liveness check; confirms the API process is responding |
@@ -137,11 +162,11 @@ The backend sends mail through the Gmail API using OAuth 2.0 over HTTPS; it does
 3. Create an OAuth client with application type **Web application**.
 4. Add this exact value under **Authorized redirect URIs**:
 
-   `https://corporatefund-i-backend.onrender.com/auth/google/callback`
+   `https://coupreshfund-backend.onrender.com/auth/google/callback`
 
 5. Copy the OAuth client ID and client secret from the new credential.
 
-The exact `GOOGLE_REDIRECT_URI` value must also be `https://corporatefund-i-backend.onrender.com/auth/google/callback`. Google requires the redirect URI in the authorization request to exactly match the URI registered on the OAuth client.
+The exact `GOOGLE_REDIRECT_URI` value must also be `https://coupreshfund-backend.onrender.com/auth/google/callback`. Google requires the redirect URI in the authorization request to exactly match the URI registered on the OAuth client.
 
 ### Configure Render environment variables
 
@@ -151,7 +176,7 @@ In the backend service's **Environment** settings, add:
 | --- | --- |
 | `GOOGLE_CLIENT_ID` | OAuth client ID from Google Cloud |
 | `GOOGLE_CLIENT_SECRET` | OAuth client secret from Google Cloud |
-| `GOOGLE_REDIRECT_URI` | `https://corporatefund-i-backend.onrender.com/auth/google/callback` |
+| `GOOGLE_REDIRECT_URI` | `https://coupreshfund-backend.onrender.com/auth/google/callback` |
 | `GMAIL_USER` | The Gmail account that will send verification and reset emails |
 | `OAUTH_SETUP_SECRET` | A randomly generated secret with at least 32 bytes |
 
@@ -166,7 +191,7 @@ Save the output directly into Render's `OAUTH_SETUP_SECRET` environment variable
 ### Authorize Gmail and store the refresh token
 
 1. Deploy the backend with the variables above, but without `GOOGLE_REFRESH_TOKEN`.
-2. Open `https://corporatefund-i-backend.onrender.com/auth/google/setup` in a browser and enter the setup secret.
+2. Open `https://coupreshfund-backend.onrender.com/auth/google/setup` in a browser and enter the setup secret.
 3. Sign into Google as the `GMAIL_USER` account and approve the Gmail send permission.
 4. Google returns to the exact callback URI above. The callback validates a short-lived, HTTP-only OAuth state cookie and shows the refresh token once in a private, no-store setup page. Copy it directly from that page into Render's `GOOGLE_REFRESH_TOKEN` variable. The page never displays the access token.
 5. While `OAUTH_SETUP_SECRET` is still set, you can test delivery using the protected endpoint below. Then remove `OAUTH_SETUP_SECRET` from Render and redeploy. This disables the setup page, authorization initiation, and test-email endpoint; normal registration and verification continue using `GOOGLE_REFRESH_TOKEN`.
@@ -183,7 +208,7 @@ Before removing `OAUTH_SETUP_SECRET`, send a test message to an inbox you can ac
 $setupSecret = Read-Host "OAUTH_SETUP_SECRET"
 $body = @{ to = "your-test-recipient@example.com" } | ConvertTo-Json
 Invoke-RestMethod -Method Post `
-  -Uri "https://corporatefund-i-backend.onrender.com/auth/google/test-email" `
+  -Uri "https://coupreshfund-backend.onrender.com/auth/google/test-email" `
   -Headers @{ "x-oauth-setup-secret" = $setupSecret } `
   -ContentType "application/json" -Body $body
 ```
