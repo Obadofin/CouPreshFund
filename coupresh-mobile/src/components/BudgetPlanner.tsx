@@ -1,47 +1,33 @@
 import { Ionicons } from '@expo/vector-icons';
-import { ComponentProps, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors } from '../constants/colors';
-import { fundStats, naira } from '../constants/data';
+import { naira } from '../constants/data';
+import { BudgetPeriod, ExpenseRecord, listBudgets, listExpenses, saveBudget } from '../lib/studentApi';
+import { getDashboardMetrics, getStudentDashboard } from '../lib/dashboard';
 import { Card, ProgressRow, SectionTitle, Segmented } from './parts';
-
-type IconName = ComponentProps<typeof Ionicons>['name'];
 
 const PERIODS = ['Monthly', 'Weekly', 'Yearly'] as const;
 type Period = (typeof PERIODS)[number];
-// Sample scaling from the monthly figures. To be confirmed with the designer.
-const FACTOR: Record<Period, number> = { Monthly: 1, Weekly: 0.25, Yearly: 12 };
 
-// Sample data. Later this will come from the backend.
-const budget = { total: 80000, cap: 500000 };
-const breakdown = [
-  { label: 'Essentials', pct: 50, color: colors.dark },
-  { label: 'Learning', pct: 20, color: colors.purple },
-  { label: 'Transport', pct: 15, color: colors.lime },
-  { label: 'Other', pct: 15, color: colors.amber },
-];
-const lessons: { title: string; meta: string; icon: IconName; bg: string; fg: string }[] = [
-  { title: 'Budgeting Basics', meta: '7 min • Financial Literacy', icon: 'book-outline', bg: colors.purpleTint, fg: colors.purple },
-  { title: 'Saving vs Investing', meta: '5 min • Financial Literacy', icon: 'trending-up', bg: colors.tint, fg: colors.brand },
-];
+const COLORS = [colors.dark, colors.purple, colors.lime, colors.amber];
 
 const shortNaira = (n: number) => '₦' + Math.round(n / 1000) + 'k';
 
-function Donut({ label }: { label: string }) {
+function Donut({ label, breakdown }: { label: string; breakdown: { label: string; pct: number; color: string }[] }) {
   const size = 104;
   const stroke = 18;
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
-  let offset = 0;
-
   return (
     <View style={{ width: size, height: size }}>
       <Svg width={size} height={size} style={{ transform: [{ rotate: '-90deg' }] }}>
-        {breakdown.map((seg) => {
+        {breakdown.map((seg, index) => {
           const len = (c * seg.pct) / 100;
-          const el = (
+          const offset = breakdown.slice(0, index).reduce((sum, item) => sum + (c * item.pct) / 100, 0);
+          return (
             <Circle
               key={seg.label}
               cx={size / 2}
@@ -54,8 +40,6 @@ function Donut({ label }: { label: string }) {
               strokeDashoffset={-offset}
             />
           );
-          offset += len;
-          return el;
         })}
       </Svg>
       <View style={styles.donutCenter} pointerEvents="none">
@@ -67,11 +51,50 @@ function Donut({ label }: { label: string }) {
 
 export function BudgetPlanner({ onBack }: { onBack: () => void }) {
   const [period, setPeriod] = useState<Period>('Monthly');
-  const s = fundStats();
+  const [budget, setBudget] = useState(0);
+  const [total, setTotal] = useState(0);
+  const [expenses, setExpenses] = useState<ExpenseRecord[]>([]);
+  const [monthlyPlan, setMonthlyPlan] = useState(0);
+  const [amountInput, setAmountInput] = useState('');
+  const [editOpen, setEditOpen] = useState(false);
+  const [loadingError, setLoadingError] = useState('');
+  const [loadedPeriod, setLoadedPeriod] = useState<BudgetPeriod | null>(null);
 
-  const total = Math.round(budget.total * FACTOR[period]);
-  const cap = Math.round(budget.cap * FACTOR[period]);
-  const percent = Math.round((total / cap) * 100);
+  const periodValue = period.toLowerCase() as BudgetPeriod;
+  const breakdown = expenses.reduce<{ label: string; amount: number }[]>((acc, expense) => {
+    const found = acc.find((item) => item.label === expense.category);
+    if (found) found.amount += expense.amount;
+    else acc.push({ label: expense.category, amount: expense.amount });
+    return acc;
+  }, []).map((item, index) => ({ ...item, pct: total > 0 ? Math.round((item.amount / total) * 100) : 0, color: COLORS[index % COLORS.length] }));
+
+  const loadBudgetData = useCallback(async () => {
+    try {
+      const [budgets, expenseData, dashboard] = await Promise.all([listBudgets(), listExpenses(periodValue), getStudentDashboard()]);
+      const selectedBudget = budgets.budgets.find((item) => item.period === periodValue);
+      setBudget(selectedBudget?.amount ?? 0);
+      setExpenses(expenseData.expenses ?? []);
+      setTotal(expenseData.totalSpent);
+      setMonthlyPlan(getDashboardMetrics(dashboard).monthlyPlan);
+      setLoadingError('');
+      setLoadedPeriod(periodValue);
+    } catch (e) { setLoadingError(e instanceof Error ? e.message : 'Could not load budget data.'); }
+  }, [periodValue]);
+
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- Fetching server data on period changes is required to keep this view current.
+  useEffect(() => { void loadBudgetData(); }, [loadBudgetData]);
+
+  async function submitBudget() {
+    const amount = Number(amountInput.replace(/,/g, ''));
+    if (!Number.isFinite(amount) || amount <= 0) { Alert.alert('Enter a valid budget', 'Use a number greater than zero.'); return; }
+    try { await saveBudget(periodValue, amount); setBudget(amount); setEditOpen(false); setAmountInput(''); }
+    catch (e) { Alert.alert('Could not save budget', e instanceof Error ? e.message : 'Please try again.'); }
+  }
+
+  const scaledTotal = total;
+  const cap = budget;
+  const percent = cap ? Math.round((scaledTotal / cap) * 100) : 0;
+  const dataLoaded = loadedPeriod === periodValue;
 
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>
@@ -99,34 +122,38 @@ export function BudgetPlanner({ onBack }: { onBack: () => void }) {
             </View>
             <Pressable
               style={styles.setPill}
-              onPress={() => Alert.alert('Coming soon', 'Setting a budget is not built yet.')}
+              onPress={() => { setAmountInput(budget ? String(budget) : ''); setEditOpen(true); }}
             >
               <Text style={styles.setPillText}>Set Budget</Text>
             </Pressable>
           </View>
           <View style={styles.amountRow}>
-            <Text style={styles.amount}>{naira(total)}</Text>
-            <Text style={styles.amountOf}> / {naira(cap)}</Text>
+            <Text style={styles.amount}>{dataLoaded ? naira(scaledTotal) : loadingError ? '—' : 'Loading…'}</Text>
+            <Text style={styles.amountOf}> / {dataLoaded ? (cap ? naira(cap) : 'Set a budget') : '—'}</Text>
           </View>
-          <ProgressRow percent={percent} />
-          <Text style={styles.small}>
-            Next milestone: {s.next ? naira(s.next.amount) : 'Goal reached'}
-          </Text>
-          <Text style={[styles.small, { marginTop: 4 }]}>Monthly plan: {naira(s.monthlyPlan)}</Text>
+          {dataLoaded && <ProgressRow percent={percent} />}
+          {loadingError ? (
+            <Pressable onPress={() => { void loadBudgetData(); }} accessibilityRole="button">
+              <Text style={styles.small}>{loadingError} Tap to retry.</Text>
+            </Pressable>
+          ) : (
+            <Text style={styles.small}>{dataLoaded ? 'Actual expenses recorded' : 'Loading expenses and budget…'}</Text>
+          )}
+          {dataLoaded && <Text style={[styles.small, { marginTop: 4 }]}>Monthly savings plan: {naira(monthlyPlan)}</Text>}
         </Card>
 
         {/* Spending breakdown */}
         <Card style={{ marginTop: 14 }}>
           <Text style={styles.cardTitle}>Spending Breakdown</Text>
           <View style={styles.breakRow}>
-            <Donut label={shortNaira(total)} />
+            <Donut label={shortNaira(scaledTotal)} breakdown={breakdown} />
             <View style={styles.legend}>
               {breakdown.map((seg) => (
                 <View key={seg.label} style={styles.legendRow}>
                   <View style={[styles.dot, { backgroundColor: seg.color }]} />
                   <Text style={styles.legendLabel}>{seg.label}</Text>
                   <Text style={styles.legendPct}>{seg.pct}%</Text>
-                  <Text style={styles.legendAmount}>{naira(Math.round((total * seg.pct) / 100))}</Text>
+                  <Text style={styles.legendAmount}>{naira(seg.amount)}</Text>
                 </View>
               ))}
             </View>
@@ -136,23 +163,7 @@ export function BudgetPlanner({ onBack }: { onBack: () => void }) {
         {/* Popular lessons */}
         <SectionTitle>Popular Lessons</SectionTitle>
         <Card style={{ paddingVertical: 4 }}>
-          {lessons.map((l, i) => (
-            <Pressable
-              key={l.title}
-              style={[styles.lessonRow, i > 0 && styles.divider]}
-              onPress={() => Alert.alert('Coming soon', 'Lesson content is not built yet.')}
-              accessibilityRole="button"
-            >
-              <View style={[styles.lessonIcon, { backgroundColor: l.bg }]}>
-                <Ionicons name={l.icon} size={18} color={l.fg} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.lessonTitle}>{l.title}</Text>
-                <Text style={styles.lessonMeta}>{l.meta}</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={18} color={colors.muted} />
-            </Pressable>
-          ))}
+          <Text style={styles.lessonMeta}>Browse live lessons from the Learn tab.</Text>
         </Card>
 
         {/* Tip */}
@@ -165,6 +176,16 @@ export function BudgetPlanner({ onBack }: { onBack: () => void }) {
           </Text>
         </View>
       </ScrollView>
+      <Modal visible={editOpen} transparent animationType="slide" onRequestClose={() => setEditOpen(false)}>
+        <View style={styles.modalBackdrop}><View style={styles.modalCard}>
+          <Text style={styles.cardTitle}>Set {period.toLowerCase()} budget</Text>
+          <TextInput value={amountInput} onChangeText={setAmountInput} keyboardType="numeric" placeholder="Amount in naira" style={styles.input} />
+          <View style={styles.modalActions}>
+            <Pressable onPress={() => setEditOpen(false)}><Text style={styles.small}>Cancel</Text></Pressable>
+            <Pressable onPress={submitBudget} style={styles.saveButton}><Text style={styles.saveText}>Save budget</Text></Pressable>
+          </View>
+        </View></View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -231,4 +252,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   tipText: { flex: 1, fontSize: 12, color: colors.ink, lineHeight: 17 },
+  modalBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'center', padding: 24 },
+  modalCard: { backgroundColor: colors.white, borderRadius: 16, padding: 18, gap: 14 },
+  input: { borderWidth: 1, borderColor: colors.line, borderRadius: 10, padding: 12, color: colors.ink },
+  modalActions: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  saveButton: { backgroundColor: colors.brand, borderRadius: 9, paddingHorizontal: 14, paddingVertical: 9 },
+  saveText: { color: colors.white, fontWeight: '700' },
 });

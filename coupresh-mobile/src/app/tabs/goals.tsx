@@ -13,9 +13,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Logo } from '../../components/ui';
 import { colors } from '../../constants/colors';
-
-// Sample data. Later this will come from the backend.
-const user = { saved: 125000 };
+import { getDashboardMetrics, useStudentDashboard } from '../../lib/dashboard';
 
 const PERIODS = [
   { label: '6m', months: 6, text: '6 months' },
@@ -48,6 +46,7 @@ type SliderProps = {
   onChange: (v: number) => void;
 };
 
+/* eslint-disable react-hooks/refs -- React Native's PanResponder API is ref based and stable by design. */
 function Slider({ value, min, max, step, onChange }: SliderProps) {
   const widthRef = useRef(0);
   const [width, setWidth] = useState(0);
@@ -72,6 +71,7 @@ function Slider({ value, min, max, step, onChange }: SliderProps) {
       onPanResponderMove: (e) => update(e.nativeEvent.locationX),
     })
   ).current;
+  const panHandlers = pan.panHandlers;
 
   const onLayout = (e: LayoutChangeEvent) => {
     widthRef.current = e.nativeEvent.layout.width;
@@ -81,7 +81,7 @@ function Slider({ value, min, max, step, onChange }: SliderProps) {
   const ratio = (value - min) / (max - min);
 
   return (
-    <View style={styles.sliderArea} onLayout={onLayout} {...pan.panHandlers}>
+    <View style={styles.sliderArea} onLayout={onLayout} {...panHandlers}>
       <View style={styles.track} pointerEvents="none">
         <View style={[styles.fill, { width: `${ratio * 100}%` }]} />
       </View>
@@ -92,6 +92,7 @@ function Slider({ value, min, max, step, onChange }: SliderProps) {
     </View>
   );
 }
+/* eslint-enable react-hooks/refs */
 
 /* ---------- Chip ---------- */
 function Chip({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {
@@ -109,14 +110,16 @@ function Chip({ label, selected, onPress }: { label: string; selected: boolean; 
 /* ---------- Screen ---------- */
 export default function Goals() {
   const router = useRouter();
-  const [monthly, setMonthly] = useState(5000);
+  const [monthly, setMonthly] = useState<number | null>(null);
   const [periodIdx, setPeriodIdx] = useState(2);
   const [rateIdx, setRateIdx] = useState(1);
-  const [notified, setNotified] = useState(false);
+  const { dashboard, loading, error, refresh } = useStudentDashboard();
+  const metrics = dashboard ? getDashboardMetrics(dashboard) : null;
 
   const period = PERIODS[periodIdx];
   const rate = RATES[rateIdx];
-  const { total, added, growth } = project(user.saved, monthly, period.months, rate);
+  const monthlyAmount = monthly ?? Math.min(MAX, Math.max(MIN, metrics?.monthlyPlan || MIN));
+  const { total, added, growth } = project(metrics?.saved ?? 0, monthlyAmount, period.months, rate);
 
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>
@@ -140,19 +143,24 @@ export default function Goals() {
 
         <View style={styles.body}>
           <Text style={styles.title}>Growth Unlock</Text>
-
+          {!metrics ? (
+            <Pressable onPress={refresh} accessibilityRole="button">
+              <Text style={styles.loadError}>{loading ? 'Loading your real savings balance…' : `${error ?? 'Sign in to load your savings balance.'} Tap to retry.`}</Text>
+            </Pressable>
+          ) : (
+          <>
           <View style={styles.intro}>
             <Text style={styles.introText}>
-              Unlock at Grower. See how your savings could grow. This is a simulation
+              Starting balance from your account: {naira(metrics.saved)}. Adjust the inputs to see an illustration.
             </Text>
           </View>
 
           {/* Monthly add */}
           <View style={styles.monthlyRow}>
             <Text style={styles.monthlyLabel}>Monthly add</Text>
-            <Text style={styles.monthlyValue}>{naira(monthly)}</Text>
+            <Text style={styles.monthlyValue}>{naira(monthlyAmount)}</Text>
           </View>
-          <Slider value={monthly} min={MIN} max={MAX} step={STEP} onChange={setMonthly} />
+          <Slider value={monthlyAmount} min={MIN} max={MAX} step={STEP} onChange={setMonthly} />
 
           {/* Period + rate chips */}
           <View style={styles.chips}>
@@ -187,18 +195,8 @@ export default function Goals() {
             </Text>
           </View>
 
-          {/* Notify me */}
-          <Pressable
-            style={[styles.notify, notified && styles.notifyDone]}
-            disabled={notified}
-            onPress={() => setNotified(true)}
-            accessibilityRole="button"
-          >
-            {notified && <Ionicons name="checkmark" size={16} color={colors.brand} />}
-            <Text style={styles.notifyText}>
-              {notified ? 'We’ll notify you' : 'Notify me when available'}
-            </Text>
-          </Pressable>
+          </>
+          )}
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -224,6 +222,7 @@ const styles = StyleSheet.create({
   },
 
   title: { fontSize: 22, fontWeight: '600', color: colors.text, marginTop: 8 },
+  loadError: { fontSize: 13, color: colors.gray, lineHeight: 19, marginTop: 16 },
 
   intro: { backgroundColor: '#D2E7DC', borderRadius: 14, padding: 14, marginTop: 16 },
   introText: { fontSize: 17, color: colors.text, lineHeight: 21 },

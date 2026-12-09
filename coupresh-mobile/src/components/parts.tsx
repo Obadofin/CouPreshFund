@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { ReactNode } from 'react';
-import { Alert, Pressable, StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-native';
+import { Pressable, StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-native';
+import { router } from 'expo-router';
 import { colors } from '../constants/colors';
 import { Activity, naira } from '../constants/data';
 
@@ -18,7 +19,7 @@ export function BellButton() {
       style={styles.bell}
       hitSlop={8}
       accessibilityLabel="Notifications"
-      onPress={() => Alert.alert('Coming soon', 'Notifications are not built yet.')}
+      onPress={() => router.navigate('/tabs/notifications')}
     >
       <Ionicons name="notifications-outline" size={18} color={colors.ink} />
     </Pressable>

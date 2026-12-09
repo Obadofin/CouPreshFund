@@ -31,6 +31,7 @@ export default function TabsLayout() {
       <Tabs.Screen name="roadmap" options={{ href: null }} />
       <Tabs.Screen name="goals" options={{ href: null }} />
       <Tabs.Screen name="learn" options={{ href: null }} />
+      <Tabs.Screen name="notifications" options={{ href: null }} />
     </Tabs>
   );
 }

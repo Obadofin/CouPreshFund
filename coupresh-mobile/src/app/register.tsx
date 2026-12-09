@@ -7,12 +7,12 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthButton, AuthField, BrandLogo, InputRef } from '../components/auth';
 import { colors } from '../constants/colors';
+import { ApiError } from '../lib/api';
 import { register } from '../lib/auth';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -57,10 +57,30 @@ export default function Register() {
 
     setLoading(true);
     try {
-      await register({ fullName: fullName.trim(), email: email.trim(), phone: phone.trim(), password });
-      router.replace('/tabs/home');
-    } catch {
-      setFormError('We could not create your account. Please try again.');
+      const result = await register({ fullName: fullName.trim(), email: email.trim(), phone: phone.trim(), password });
+      router.replace({
+        pathname: '/verify-email',
+        params: {
+          email: email.trim(),
+          ...(result.emailSent === false ? { emailSent: 'false' } : {}),
+        },
+      });
+    } catch (reason: unknown) {
+      const message = reason instanceof Error ? reason.message : 'We could not create your account. Please try again.';
+      const duplicateEmail =
+        reason instanceof ApiError &&
+        /email/i.test(message) &&
+        /(already|registered|exist|used)/i.test(message);
+
+      if (duplicateEmail) {
+        router.replace({
+          pathname: '/verify-email',
+          params: { email: email.trim(), verificationRequired: 'true' },
+        });
+        return;
+      }
+
+      setFormError(message);
     } finally {
       setLoading(false);
     }
@@ -77,7 +97,7 @@ export default function Register() {
           <BrandLogo variant="light" width={132} />
 
           <Text style={styles.title}>Create your account</Text>
-          <Text style={styles.subtitle}>Join thousands of students building a better future.</Text>
+          <Text style={styles.subtitle}>Create an account to save your graduation plan and track your progress.</Text>
 
           <AuthField
             icon="person-outline"

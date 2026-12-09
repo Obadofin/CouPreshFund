@@ -1,22 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { ComponentProps } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ActivityList, BellButton, Card, ProgressRow, SectionTitle } from '../../components/parts';
 import { colors } from '../../constants/colors';
-import { activities, fundStats, naira, profile } from '../../constants/data';
-
-type IconName = ComponentProps<typeof Ionicons>['name'];
-
-// Sample data. Later this will come from the backend.
-const stages: { label: string; sub: string; icon: IconName; good?: boolean; current?: boolean }[] = [
-  { label: 'Save', sub: 'On track', icon: 'wallet-outline', good: true },
-  { label: 'Learn', sub: '8/12', icon: 'book-outline' },
-  { label: 'Grow', sub: '2 projects', icon: 'trending-up', current: true },
-  { label: 'Graduate', sub: 'In progress', icon: 'school-outline' },
-  { label: 'Launch', sub: 'Not started', icon: 'rocket-outline' },
-];
+import { naira } from '../../constants/data';
+import { getDashboardMetrics, useStudentDashboard } from '../../lib/dashboard';
 
 function greeting() {
   const h = new Date().getHours();
@@ -27,9 +16,17 @@ function greeting() {
 
 export default function Home() {
   const router = useRouter();
-  const s = fundStats();
-  const current = stages.find((x) => x.current);
+  const { dashboard, loading, error, refresh } = useStudentDashboard();
+  const s = dashboard ? getDashboardMetrics(dashboard) : null;
   const openPlan = () => router.navigate('/tabs/money');
+  const editGoal = () => router.navigate('/goal-setup');
+  const nextStep = !s
+    ? loading ? 'Loading your graduation plan…' : 'Your graduation plan is unavailable.'
+    : !s.goal
+    ? 'Set your graduation goal to get started.'
+    : s.saved >= s.goal
+      ? 'You have reached your graduation goal.'
+      : `${naira(s.goal - s.saved)} left to reach your graduation goal.`;
 
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>
@@ -38,41 +35,34 @@ export default function Home() {
         <View style={styles.topRow}>
           <View style={{ flex: 1 }}>
             <Text style={styles.hello}>
-              {greeting()}, {profile.firstName}
+              {greeting()}, {s?.firstName ?? 'there'}
             </Text>
             <Text style={styles.helloSub}>Your future is taking shape.</Text>
           </View>
           <BellButton />
           <View style={styles.avatar}>
-            <Text style={styles.avatarText}>{profile.initials}</Text>
+            <Text style={styles.avatarText}>{s?.initials ?? ''}</Text>
           </View>
         </View>
+
+        {loading && !dashboard && <Text style={styles.small}>Loading your dashboard…</Text>}
+        {error && (
+          <Pressable onPress={refresh} accessibilityRole="button">
+            <Text style={styles.loadError}>{error} Tap to retry.</Text>
+          </Pressable>
+        )}
 
         {/* Journey hero */}
         <View style={styles.hero}>
           <Text style={styles.heroTitle}>Your Journey to Graduation</Text>
           <Text style={styles.heroMeta}>
-            Expected: {s.graduationLabel}  •  {s.monthsLeft} {s.monthsLeft === 1 ? 'month' : 'months'} left
+            Expected graduation: {s?.graduationLabel ?? 'Loading'}
           </Text>
           <View style={styles.stageBadge}>
-            <Text style={styles.stageBadgeText}>Current stage: {current?.label}</Text>
+            <Text style={styles.stageBadgeText}>Current stage: {s?.goal ? 'Saving' : 'Goal setup'}</Text>
           </View>
-          <Text style={styles.heroNext}>Next: Complete your financial readiness assessment</Text>
+          <Text style={styles.heroNext}>{nextStep}</Text>
         </View>
-
-        {/* Journey steps */}
-        <SectionTitle>Your Journey</SectionTitle>
-        <Card style={styles.journey}>
-          {stages.map((st) => (
-            <View key={st.label} style={styles.stage}>
-              <View style={[styles.stageDot, st.current && styles.stageDotOn]}>
-                <Ionicons name={st.icon} size={18} color={st.current ? colors.white : colors.dark} />
-              </View>
-              <Text style={styles.stageLabel}>{st.label}</Text>
-              <Text style={[styles.stageSub, st.good && { color: colors.brand }]}>{st.sub}</Text>
-            </View>
-          ))}
-        </Card>
 
         {/* Graduation fund */}
         <Card style={{ marginTop: 14 }}>
@@ -81,24 +71,30 @@ export default function Home() {
             <Ionicons name="chevron-forward" size={18} color={colors.muted} />
           </Pressable>
           <View style={styles.amountRow}>
-            <Text style={styles.amount}>{naira(s.saved)}</Text>
-            <Text style={styles.amountOf}> / {naira(s.goal)}</Text>
+            <Text style={styles.amount}>{s ? naira(s.saved) : loading ? 'Loading…' : '—'}</Text>
+            <Text style={styles.amountOf}> / {s ? (s.goal ? naira(s.goal) : 'Goal not set') : '—'}</Text>
           </View>
-          <ProgressRow percent={s.percent} />
+          {s && <ProgressRow percent={s.percent} />}
           <Text style={styles.small}>
-            Next milestone: {s.next ? naira(s.next.amount) : 'Goal reached'}
+            Next milestone: {s ? (s.next ? naira(s.next.amount) : s.goal ? 'Goal reached' : 'Set a goal to see milestones') : '—'}
           </Text>
           <View style={styles.planRow}>
-            <Text style={styles.planText}>Monthly saving plan: {naira(s.monthlyPlan)}</Text>
-            <Pressable style={styles.viewBtn} onPress={openPlan} accessibilityRole="button">
-              <Text style={styles.viewBtnText}>View Plan</Text>
+            <Text style={styles.planText}>
+              Savings plan: {s ? s.savingPlan : loading ? 'Loading…' : '—'}
+            </Text>
+            <Pressable style={styles.viewBtn} onPress={editGoal} accessibilityRole="button">
+              <Text style={styles.viewBtnText}>{s?.goal ? 'Edit Goal' : 'Set Goal'}</Text>
             </Pressable>
           </View>
         </Card>
 
         {/* Recent activity */}
         <SectionTitle>Recent Activity</SectionTitle>
-        <ActivityList items={activities} />
+        {s?.activities.length ? (
+          <ActivityList items={s.activities} />
+        ) : (
+          <Text style={styles.small}>{s ? 'No contributions recorded yet.' : loading ? 'Loading activity…' : 'Activity is unavailable until your account loads.'}</Text>
+        )}
       </ScrollView>
     </SafeAreaView>
   );
@@ -135,26 +131,13 @@ const styles = StyleSheet.create({
   stageBadgeText: { fontSize: 11, fontWeight: '700', color: '#053B22' },
   heroNext: { fontSize: 12, color: 'rgba(255,255,255,0.9)', marginTop: 12 },
 
-  journey: { flexDirection: 'row', paddingHorizontal: 6 },
-  stage: { flex: 1, alignItems: 'center' },
-  stageDot: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: colors.tint,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  stageDotOn: { backgroundColor: colors.dark },
-  stageLabel: { fontSize: 11, fontWeight: '700', color: colors.ink, marginTop: 6 },
-  stageSub: { fontSize: 10, color: colors.muted, marginTop: 1 },
-
   fundHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   fundTitle: { fontSize: 13, fontWeight: '600', color: colors.ink },
   amountRow: { flexDirection: 'row', alignItems: 'flex-end', marginTop: 6 },
   amount: { fontSize: 24, fontWeight: '800', color: colors.ink },
   amountOf: { fontSize: 12, color: colors.muted, marginBottom: 3 },
   small: { fontSize: 11, color: colors.muted, marginTop: 10 },
+  loadError: { fontSize: 12, color: colors.error, marginTop: 10 },
   planRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 10 },
   planText: { fontSize: 12, fontWeight: '600', color: colors.ink, flex: 1 },
   viewBtn: { backgroundColor: colors.forest, borderRadius: 8, paddingHorizontal: 14, paddingVertical: 8 },

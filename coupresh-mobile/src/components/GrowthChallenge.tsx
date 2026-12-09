@@ -2,11 +2,16 @@ import { Award, Check } from 'lucide-react-native';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors } from '../constants/colors';
-import { challenge } from '../constants/growth';
+import { ChallengeRecord, ChallengeProgressRecord } from '../lib/studentApi';
 import { ChallengeBanner, Header } from './growthUi';
 import { Card } from './parts';
 
-export function GrowthChallenge({ onBack, onStart }: { onBack: () => void; onStart: () => void }) {
+export function GrowthChallenge({ onBack, onStart, challenge, progress }: {
+  onBack: () => void;
+  onStart: () => void;
+  challenge: ChallengeRecord;
+  progress?: ChallengeProgressRecord;
+}) {
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
@@ -16,14 +21,14 @@ export function GrowthChallenge({ onBack, onStart }: { onBack: () => void; onSta
           <ChallengeBanner title={challenge.title} />
         </View>
 
-        <Text style={styles.desc}>{challenge.description}</Text>
+        <Text style={styles.desc}>{challenge.summary}</Text>
 
         <Card style={{ paddingVertical: 2 }}>
-          {challenge.steps.map((s, i) => (
-            <View key={s.id} style={[styles.step, i > 0 && styles.divider]}>
-              <Text style={styles.num}>{s.id}.</Text>
-              <Text style={styles.stepLabel}>{s.label}</Text>
-              {s.done ? (
+          {challenge.steps.map((step, i) => (
+            <View key={step} style={[styles.step, i > 0 && styles.divider]}>
+              <Text style={styles.num}>{i + 1}.</Text>
+              <Text style={styles.stepLabel}>{step}</Text>
+              {progress?.completedSteps.includes(step) ? (
                 <View style={styles.checkOn}>
                   <Check size={13} color={colors.white} strokeWidth={3} />
                 </View>
@@ -37,10 +42,10 @@ export function GrowthChallenge({ onBack, onStart }: { onBack: () => void; onSta
         <View style={styles.actions}>
           <View style={styles.xp}>
             <Award size={16} color={colors.purple} strokeWidth={2} />
-            <Text style={styles.xpText}>{challenge.xp} XP</Text>
+            <Text style={styles.xpText}>{challenge.rewardPoints} pts</Text>
           </View>
           <Pressable style={styles.start} onPress={onStart} accessibilityRole="button">
-            <Text style={styles.startText}>Start Challenge</Text>
+            <Text style={styles.startText}>Complete next step</Text>
           </Pressable>
         </View>
       </ScrollView>

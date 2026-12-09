@@ -27,8 +27,10 @@ export default function Splash() {
       bar.stop();
       clearTimeout(timer);
     };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- Splash animation and redirect intentionally run once.
   }, []);
 
+  // eslint-disable-next-line react-hooks/refs -- Animated.Value interpolation is the standard React Native render pattern.
   const barWidth = progress.interpolate({ inputRange: [0, 1], outputRange: ['8%', '100%'] });
 
   return (

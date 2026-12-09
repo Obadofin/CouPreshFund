@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Alert,
   Linking,
@@ -15,74 +15,105 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Logo } from '../../components/ui';
 import { colors } from '../../constants/colors';
-import { tiers } from '../../constants/tiers';
+import { createGuardianInvitation, getLesson, getPoints, listLessons, listLessonProgress, saveLessonProgress, LessonRecord } from '../../lib/studentApi';
+import { ApiError } from '../../lib/api';
 
-// Sample data. Later this will come from the backend.
-const user = { saved: 125000, points: 340 };
-const invite = { code: '48291', expiresIn: '6 days 23hrs' };
-
-type Category = 'Budgeting' | 'Savings';
-type Lesson = {
-  id: number;
-  title: string;
-  category: Category;
-  minutes: number;
-  tier: string;
-  done: boolean;
-};
-
-// Placeholder lessons. Real content will come from the backend.
-const lessons: Lesson[] = [
-  { id: 1, title: 'Budgeting on ₦30k', category: 'Budgeting', minutes: 4, tier: 'Starter', done: true },
-  { id: 2, title: 'The 50/30/20 rule', category: 'Budgeting', minutes: 5, tier: 'Builder', done: true },
-  { id: 3, title: 'What is a T-bill?', category: 'Savings', minutes: 6, tier: 'Accelerator', done: false },
-  { id: 4, title: 'Why save before you spend', category: 'Savings', minutes: 3, tier: 'Starter', done: true },
-  { id: 5, title: 'Setting a savings goal', category: 'Savings', minutes: 4, tier: 'Starter', done: true },
-  { id: 6, title: 'Needs vs wants', category: 'Budgeting', minutes: 3, tier: 'Starter', done: false },
-  { id: 7, title: 'Building an emergency fund', category: 'Savings', minutes: 5, tier: 'Builder', done: false },
-  { id: 8, title: 'Tracking your spending', category: 'Budgeting', minutes: 4, tier: 'Builder', done: false },
-  { id: 9, title: 'Understanding inflation', category: 'Savings', minutes: 5, tier: 'Grower', done: false },
-  { id: 10, title: 'Fixed deposits explained', category: 'Savings', minutes: 6, tier: 'Grower', done: false },
-  { id: 11, title: 'How compound interest works', category: 'Savings', minutes: 6, tier: 'Accelerator', done: false },
-  { id: 12, title: 'Your first year after graduation', category: 'Budgeting', minutes: 7, tier: 'Graduate Builder', done: false },
-];
+type ApiLesson = LessonRecord & { progressPercent: number | null; done: boolean | null };
 
 const FILTERS = ['All', 'Budgeting', 'Savings'] as const;
 type Filter = (typeof FILTERS)[number];
 
-const naira = (n: number) => '₦' + n.toLocaleString('en-US');
-const thresholdOf = (tierName: string) => tiers.find((t) => t.name === tierName)?.threshold ?? 0;
+const categoryLabel = (category: string): 'Budgeting' | 'Savings' => /budget|spend/i.test(category) ? 'Budgeting' : 'Savings';
 
 export default function Learn() {
   const router = useRouter();
   const [filter, setFilter] = useState<Filter>('All');
   const [inviteOpen, setInviteOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [lessons, setLessons] = useState<ApiLesson[]>([]);
+  const [loadError, setLoadError] = useState('');
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [inviteCode, setInviteCode] = useState('');
+  const [inviteExpiry, setInviteExpiry] = useState('');
+  const [inviteError, setInviteError] = useState('');
+  const [points, setPoints] = useState<number | null>(null);
+  const [progressLoaded, setProgressLoaded] = useState(false);
 
-  const doneCount = lessons.filter((l) => l.done).length;
-  const percent = Math.round((doneCount / lessons.length) * 100);
+  useEffect(() => {
+    let active = true;
+    Promise.allSettled([listLessons(), listLessonProgress()]).then(([lessonResult, progressResult]) => {
+      if (!active) return;
+      if (lessonResult.status === 'rejected') {
+        setLoadError(lessonResult.reason instanceof Error ? lessonResult.reason.message : 'Could not load lessons.');
+        return;
+      }
+      const progress = progressResult.status === 'fulfilled' ? progressResult.value.progress : null;
+      setProgressLoaded(progress !== null);
+      if (progressResult.status === 'rejected') {
+        setLoadError(progressResult.reason instanceof Error ? progressResult.reason.message : 'Could not load lesson progress.');
+      }
+      setLessons(lessonResult.value.lessons.map((lesson) => {
+        const saved = progress?.find((item) => item.lessonId === lesson.id);
+        return {
+          ...lesson,
+          category: categoryLabel(lesson.category),
+          progressPercent: progress ? saved?.progressPercent ?? 0 : null,
+          done: progress ? saved?.isCompleted ?? false : null,
+        };
+      }));
+    });
+    return () => { active = false; };
+  }, [refreshKey]);
+
+  useEffect(() => { getPoints().then((data) => setPoints(data.points ?? data.balance ?? null)).catch(() => {}); }, []);
+  useEffect(() => {
+    if (!inviteOpen || inviteCode) return;
+    createGuardianInvitation().then(({ invitation }) => {
+      setInviteCode(invitation.code ?? '');
+      setInviteExpiry(invitation.expiresAt);
+    }).catch((e: unknown) => setInviteError(e instanceof Error ? e.message : 'Could not create invite.'));
+  }, [inviteOpen, inviteCode]);
+
+  const doneCount = lessons.filter((l) => l.done === true).length;
+  const percent = progressLoaded && lessons.length ? Math.round((doneCount / lessons.length) * 100) : 0;
   const visible = filter === 'All' ? lessons : lessons.filter((l) => l.category === filter);
 
   async function copyCode() {
-    await Clipboard.setStringAsync(invite.code);
+    if (!inviteCode) return;
+    await Clipboard.setStringAsync(inviteCode);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   }
 
   function shareWhatsApp() {
-    const text = `Join me on CoupreshFund Grad so you can follow my savings goal. Use my invite code: ${invite.code}`;
+    const text = `Join me on CoupreshFund Grad so you can follow my savings goal. Use my invite code: ${inviteCode}`;
     Linking.openURL(`https://wa.me/?text=${encodeURIComponent(text)}`).catch(() =>
       Alert.alert('Could not open WhatsApp', 'Use the Copy button and paste the code instead.')
     );
   }
 
-  function openLesson(l: Lesson) {
-    const threshold = thresholdOf(l.tier);
-    if (user.saved < threshold) {
-      Alert.alert('Locked', `Reach ${l.tier} (${naira(threshold)}) to unlock this lesson.`);
-      return;
+  async function openLesson(l: ApiLesson) {
+    try {
+      const detail = await getLesson(l.id);
+      const content = Array.isArray(detail.lesson.content) ? detail.lesson.content.join('\n\n') : detail.lesson.content;
+      Alert.alert(detail.lesson.title, [detail.lesson.summary, content].filter(Boolean).join('\n\n') || 'Lesson content is not available yet.', [
+        { text: 'Close', style: 'cancel' },
+        ...(!l.done ? [{ text: 'Mark complete', onPress: () => { void completeLesson(l.id); } }] : []),
+      ]);
+    } catch (e) {
+      Alert.alert('Could not save progress', e instanceof ApiError ? `${e.message} (HTTP ${e.status})` : 'Please try again.');
     }
-    Alert.alert('Coming soon', 'Lesson content is not built yet.');
+  }
+
+  async function completeLesson(id: string) {
+    try {
+      const result = await saveLessonProgress(id, 100);
+      setLessons((current) => current.map((item) => item.id === id
+        ? { ...item, progressPercent: result.progress.progressPercent, done: result.progress.isCompleted } : item));
+      setProgressLoaded(true);
+    } catch (e) {
+      Alert.alert('Could not save progress', e instanceof ApiError ? `${e.message} (HTTP ${e.status})` : 'Please sign in and try again.');
+    }
   }
 
   return (
@@ -110,19 +141,20 @@ export default function Learn() {
           <View style={styles.titleRow}>
             <Text style={styles.title}>Learn</Text>
             <View style={styles.badge}>
-              <Text style={styles.badgeText}>{user.points} pts</Text>
+              <Text style={styles.badgeText}>{points} pts</Text>
             </View>
           </View>
 
           {/* Progress */}
           <View style={styles.progressCard}>
             <Text style={styles.progressText}>
-              {doneCount} of {lessons.length} lessons done
+              {progressLoaded ? `${doneCount} of ${lessons.length} lessons done` : 'Sign in to view lesson progress'}
             </Text>
             <View style={styles.track}>
               <View style={[styles.fill, { width: `${percent}%` }]} />
             </View>
           </View>
+          {!!loadError && <Pressable onPress={() => setRefreshKey((k) => k + 1)}><Text style={styles.lessonMeta}>{loadError} Tap to retry.</Text></Pressable>}
 
           {/* Filters */}
           <ScrollView
@@ -146,26 +178,20 @@ export default function Learn() {
           {/* Lessons */}
           <View style={styles.list}>
             {visible.map((l) => {
-              const threshold = thresholdOf(l.tier);
-              const locked = user.saved < threshold;
               return (
                 <Pressable
                   key={l.id}
-                  style={[styles.lesson, locked && styles.lessonLocked]}
+                  style={styles.lesson}
                   onPress={() => openLesson(l)}
                   accessibilityRole="button"
                 >
                   <View style={{ flex: 1 }}>
                     <Text style={styles.lessonTitle}>{l.title}</Text>
                     <Text style={styles.lessonMeta}>
-                      {locked ? `Unlocks at ${naira(threshold)}` : `${l.minutes} min ~ ${l.tier}`}
+                      {`${l.durationMinutes} min • ${l.category}${l.progressPercent === null ? '' : ` • ${l.progressPercent}%`}`}
                     </Text>
                   </View>
-                  {l.done ? (
-                    <Ionicons name="checkmark-circle" size={24} color={colors.brand} />
-                  ) : locked ? (
-                    <Ionicons name="lock-closed" size={18} color={colors.placeholder} />
-                  ) : null}
+                  {l.done ? <Ionicons name="checkmark-circle" size={24} color={colors.brand} /> : null}
                 </Pressable>
               );
             })}
@@ -203,14 +229,14 @@ export default function Learn() {
             </Text>
 
             <View style={styles.codeRow}>
-              {invite.code.split('').map((digit, i) => (
+              {inviteCode.split('').map((digit, i) => (
                 <View key={i} style={styles.digit}>
                   <Text style={styles.digitText}>{digit}</Text>
                 </View>
               ))}
             </View>
 
-            <Text style={styles.expires}>Expires in {invite.expiresIn}</Text>
+            <Text style={styles.expires}>{inviteError || (inviteExpiry ? `Expires ${new Date(inviteExpiry).toLocaleDateString()}` : 'Creating invite…')}</Text>
 
             <View style={styles.actions}>
               <Pressable style={styles.copyBtn} onPress={copyCode} accessibilityRole="button">

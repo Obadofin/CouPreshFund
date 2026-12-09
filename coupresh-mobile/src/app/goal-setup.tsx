@@ -16,13 +16,10 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Logo } from '../components/ui';
 import { colors } from '../constants/colors';
-import { saveGoal } from '../lib/goals';
+import { EDUCATION_LEVELS, saveGoal, type EducationLevel } from '../lib/goals';
+import { useStudentDashboard } from '../lib/dashboard';
 
-/* ---------- Sample data and settings ---------- */
-// Graduation date is sample data. It will come from the student's profile.
-const GRADUATION = new Date(2028, 5, 30);
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const gradLabel = `${MONTHS[GRADUATION.getMonth()]} ${GRADUATION.getFullYear()}`;
+/* ---------- Form options and settings ---------- */
 
 const MIN_GOAL = 10000; // same as the Starter tier
 const GOAL_PRESETS = [100000, 250000, 500000];
@@ -38,7 +35,7 @@ const PURPOSES: { key: string; label: string; icon: IconName }[] = [
 ];
 
 type Frequency = {
-  key: 'weekly' | 'monthly' | 'custom' | 'yearly';
+  key: 'weekly' | 'monthly' | 'yearly';
   label: string;
   every: string;
   days: number; // days between savings
@@ -50,8 +47,6 @@ type Frequency = {
 const FREQUENCIES: Frequency[] = [
   { key: 'weekly', label: 'Weekly', every: 'every week', days: 7, unit: 'week', step: 500, chips: [2000, 5000, 7500] },
   { key: 'monthly', label: 'Monthly', every: 'every month', days: 30.4375, unit: 'month', step: 1000, chips: [10000, 20000, 30000] },
-  // "Custom" is every 2 weeks for now. To be confirmed with the designer.
-  { key: 'custom', label: 'Custom', every: 'every 2 weeks', days: 14, unit: 'week', step: 500, chips: [5000, 10000, 15000] },
   { key: 'yearly', label: 'Yearly', every: 'every year', days: 365.25, unit: 'year', step: 10000, chips: [100000, 200000, 300000] },
 ];
 
@@ -90,7 +85,7 @@ function MoneyInput({
 }: {
   value: string;
   onChange: (digits: string) => void;
-  inputRef?: React.RefObject<TextInput | null>;
+  inputRef?: React.RefObject<React.ElementRef<typeof TextInput> | null>;
   outlined?: boolean;
 }) {
   return (
@@ -113,13 +108,20 @@ function MoneyInput({
 export default function Register() {
   const router = useRouter();
   const [step, setStep] = useState<1 | 2>(1);
+  const [institution, setInstitution] = useState('');
+  const [course, setCourse] = useState('');
+  const [level, setLevel] = useState<EducationLevel | null>(null);
+  const [graduationYear, setGraduationYear] = useState('');
   const [purpose, setPurpose] = useState<string | null>(null);
   const [description, setDescription] = useState('');
-  const [goal, setGoal] = useState('500000');
+  const [goal, setGoal] = useState('');
   const [freqKey, setFreqKey] = useState<Frequency['key']>('weekly');
-  const [plan, setPlan] = useState('5000');
+  const [plan, setPlan] = useState('');
   const [saving, setSaving] = useState(false);
-  const goalRef = useRef<TextInput>(null);
+  const [prefillComplete, setPrefillComplete] = useState(false);
+  const [today] = useState(() => new Date());
+  const goalRef = useRef<React.ElementRef<typeof TextInput>>(null);
+  const { dashboard } = useStudentDashboard();
 
   // Android back button: from step 2 go back to step 1
   useEffect(() => {
@@ -133,15 +135,55 @@ export default function Register() {
     return () => sub.remove();
   }, [step]);
 
+  useEffect(() => {
+    if (!dashboard || prefillComplete) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Prevent repeat hydration after the saved form is applied.
+    setPrefillComplete(true);
+
+    const savedGoal = dashboard.onboarding;
+    if (!savedGoal) return;
+
+    setInstitution(savedGoal.institution);
+    setCourse(savedGoal.course);
+    if ((EDUCATION_LEVELS as readonly string[]).includes(savedGoal.level)) {
+      setLevel(savedGoal.level as EducationLevel);
+    }
+    setGraduationYear(String(savedGoal.graduationYear));
+    setGoal(String(savedGoal.goalAmount));
+    setPlan(String(savedGoal.contribution));
+    setFreqKey(savedGoal.cadence);
+
+    const selectedPurpose = PURPOSES.find(
+      (item) => savedGoal.purpose === item.label || savedGoal.purpose.startsWith(`${item.label}: `),
+    );
+    setPurpose(selectedPurpose?.key ?? null);
+    setDescription(
+      selectedPurpose && savedGoal.purpose.startsWith(`${selectedPurpose.label}: `)
+        ? savedGoal.purpose.slice(selectedPurpose.label.length + 2)
+        : '',
+    );
+  }, [dashboard, prefillComplete]);
+
   const freq = FREQUENCIES.find((f) => f.key === freqKey)!;
   const goalNum = Number(goal) || 0;
   const planNum = Number(plan) || 0;
 
-  const daysLeft = Math.max(1, Math.ceil((GRADUATION.getTime() - Date.now()) / 86400000));
+  const graduationYearNumber = Number(graduationYear);
+  const currentYear = new Date().getFullYear();
+  const graduationYearValid =
+    /^\d{4}$/.test(graduationYear) && graduationYearNumber >= currentYear && graduationYearNumber <= currentYear + 10;
+  const graduationDate = graduationYearValid ? new Date(graduationYearNumber, 5, 30) : null;
+  const daysLeft = graduationDate ? Math.max(1, Math.ceil((graduationDate.getTime() - today.getTime()) / 86400000)) : 0;
   const weeksLeft = Math.max(1, Math.ceil(daysLeft / 7));
   const weeklyTarget = Math.round(goalNum / weeksLeft / 100) * 100;
   const goalValid = goalNum >= MIN_GOAL;
-  const canContinue = purpose !== null && goalValid;
+  const canContinue =
+    institution.trim().length > 1 &&
+    course.trim().length > 1 &&
+    level !== null &&
+    graduationYearValid &&
+    purpose !== null &&
+    goalValid;
 
   // Step 2 maths
   const needed = planNum > 0 ? Math.ceil(goalNum / planNum) : 0;
@@ -163,18 +205,33 @@ export default function Register() {
   }
 
   async function start() {
+    if (!level || !graduationYearValid) {
+      Alert.alert('Complete your details', 'Add your institution, course, level, and graduation year first.');
+      setStep(1);
+      return;
+    }
+
     setSaving(true);
     try {
+      const selectedPurpose = PURPOSES.find((item) => item.key === purpose)?.label ?? 'Graduation savings';
+      const goalPurpose = [selectedPurpose, description.trim()].filter(Boolean).join(': ');
+
       await saveGoal({
-        purpose: purpose ?? '',
-        description: description.trim(),
-        targetAmount: goalNum,
-        frequency: freqKey,
-        planAmount: planNum,
+        institution: institution.trim(),
+        course: course.trim(),
+        level,
+        graduationYear: graduationYearNumber,
+        goalAmount: goalNum,
+        purpose: goalPurpose,
+        contribution: planNum,
+        cadence: freqKey,
       });
       router.replace('/tabs/home');
-    } catch {
-      Alert.alert('Something went wrong', 'We could not save your plan. Please try again.');
+    } catch (reason: unknown) {
+      Alert.alert(
+        'Could not save your goal',
+        reason instanceof Error ? reason.message : 'Please try again.',
+      );
     } finally {
       setSaving(false);
     }
@@ -205,6 +262,49 @@ export default function Register() {
 
             {step === 1 ? (
               <>
+                <Text style={styles.sectionTitle}>Your education details</Text>
+                <TextInput
+                  style={styles.descInput}
+                  placeholder="Institution"
+                  placeholderTextColor={colors.placeholder}
+                  value={institution}
+                  onChangeText={setInstitution}
+                  maxLength={120}
+                  autoCapitalize="words"
+                />
+                <TextInput
+                  style={styles.descInput}
+                  placeholder="Course of study"
+                  placeholderTextColor={colors.placeholder}
+                  value={course}
+                  onChangeText={setCourse}
+                  maxLength={120}
+                  autoCapitalize="words"
+                />
+                <TextInput
+                  style={styles.descInput}
+                  placeholder="Graduation year (e.g. 2028)"
+                  placeholderTextColor={colors.placeholder}
+                  value={graduationYear}
+                  onChangeText={(value) => setGraduationYear(value.replace(/\D/g, '').slice(0, 4))}
+                  keyboardType="number-pad"
+                  maxLength={4}
+                />
+                <Text style={styles.question}>Current level</Text>
+                <View style={styles.levelGrid}>
+                  {EDUCATION_LEVELS.map((item) => (
+                    <Pressable
+                      key={item}
+                      onPress={() => setLevel(item)}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: level === item }}
+                      style={[styles.levelChip, level === item && styles.levelChipOn]}
+                    >
+                      <Text style={[styles.levelText, level === item && styles.levelTextOn]}>{item}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+
                 <Text style={styles.sectionTitle}>What are you saving for?</Text>
                 <View style={styles.grid}>
                   {PURPOSES.map((p) => (
@@ -255,9 +355,11 @@ export default function Register() {
 
                 <View style={styles.banner}>
                   <Text style={styles.bannerText}>
-                    {goalValid
-                      ? `That’s about ${naira(weeklyTarget)} per week until ${gradLabel}.`
-                      : `Enter at least ${naira(MIN_GOAL)} to see your weekly target.`}
+                    {!graduationYearValid
+                      ? 'Enter your graduation year to see your weekly target.'
+                      : goalValid
+                        ? `That’s about ${naira(weeklyTarget)} per week until ${graduationYearNumber}.`
+                        : `Enter at least ${naira(MIN_GOAL)} to see your weekly target.`}
                   </Text>
                 </View>
 
@@ -302,7 +404,7 @@ export default function Register() {
                     {planNum > 0 ? `${naira(planNum)} ${freq.every}` : 'Enter an amount'}
                   </Text>
                   <Text style={styles.planLine}>
-                    Goal {naira(goalNum)} by {gradLabel}
+                    Goal {naira(goalNum)} by {graduationYearNumber}
                   </Text>
                   {planNum > 0 && (
                     <Text style={styles.planLine}>
@@ -357,6 +459,21 @@ const styles = StyleSheet.create({
   fill: { height: '100%', borderRadius: 6, backgroundColor: colors.brand },
 
   sectionTitle: { fontSize: 20, fontWeight: '700', color: colors.text, marginTop: 20 },
+  levelGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
+  levelChip: {
+    width: '31%',
+    minHeight: 36,
+    borderRadius: 18,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: '#8DB8A2',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+  },
+  levelChipOn: { backgroundColor: colors.brand, borderColor: colors.brand },
+  levelText: { fontSize: 13, color: colors.text },
+  levelTextOn: { color: colors.white, fontWeight: '700' },
 
   grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', marginTop: 14 },
   purposeCard: {

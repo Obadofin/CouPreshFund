@@ -145,11 +145,3 @@ const styles = StyleSheet.create({
   logoText: { fontSize: 30, fontWeight: '800', color: colors.text },
   tagline: { fontSize: 11, color: colors.text, marginTop: -2 },
 });
-/* ---------- ComingSoon (placeholder for screens not built yet) ---------- */
-export function ComingSoon({ title }: { title: string }) {
-  return (
-    <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-      <Text style={{ fontSize: 20 }}>{title} (coming soon)</Text>
-    </View>
-  );
-}

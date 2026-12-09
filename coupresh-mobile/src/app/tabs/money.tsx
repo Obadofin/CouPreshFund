@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
+import { useRouter } from 'expo-router';
 import { BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BudgetPlanner } from '../../components/BudgetPlanner';
@@ -12,15 +13,18 @@ import {
   Segmented,
 } from '../../components/parts';
 import { colors } from '../../constants/colors';
-import { activities, fundStats, naira } from '../../constants/data';
+import { naira } from '../../constants/data';
+import { getDashboardMetrics, useStudentDashboard } from '../../lib/dashboard';
 
 const SEGMENTS = ['Graduation Fund', 'Budgets', 'Goals'] as const;
 type Segment = (typeof SEGMENTS)[number];
 
 export default function Money() {
+  const router = useRouter();
   const [segment, setSegment] = useState<Segment>('Graduation Fund');
   const [showBudget, setShowBudget] = useState(false);
-  const s = fundStats();
+  const { dashboard, loading, error, refresh } = useStudentDashboard();
+  const s = dashboard ? getDashboardMetrics(dashboard) : null;
 
   // Android back button closes the Budget Planner
   useEffect(() => {
@@ -32,7 +36,7 @@ export default function Money() {
     return () => sub.remove();
   }, [showBudget]);
 
-  if (showBudget) return <BudgetPlanner onBack={() => setShowBudget(false)} />;
+  if (showBudget) return <BudgetPlanner onBack={() => { setShowBudget(false); setSegment('Graduation Fund'); }} />;
 
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>
@@ -42,8 +46,19 @@ export default function Money() {
           <BellButton />
         </View>
 
+        {error && (
+          <Pressable onPress={refresh} accessibilityRole="button">
+            <Text style={styles.loadError}>{error} Tap to retry.</Text>
+          </Pressable>
+        )}
+        {loading && !dashboard && <Text style={styles.small}>Loading your account…</Text>}
+
         <View style={{ marginTop: 14 }}>
-          <Segmented options={SEGMENTS} value={segment} onChange={setSegment} />
+          <Segmented options={SEGMENTS} value={segment} onChange={(next) => {
+            if (next === 'Budgets') { setSegment(next); setShowBudget(true); }
+            else if (next === 'Goals') router.navigate('/goal-setup');
+            else setSegment(next);
+          }} />
         </View>
 
         {segment === 'Graduation Fund' ? (
@@ -57,14 +72,14 @@ export default function Money() {
                 <Text style={styles.fundTitle}>Graduation Fund</Text>
               </View>
               <View style={styles.amountRow}>
-                <Text style={styles.amount}>{naira(s.saved)}</Text>
-                <Text style={styles.amountOf}> / {naira(s.goal)}</Text>
+                <Text style={styles.amount}>{s ? naira(s.saved) : loading ? 'Loading…' : '—'}</Text>
+                <Text style={styles.amountOf}> / {s ? (s.goal ? naira(s.goal) : 'Goal not set') : '—'}</Text>
               </View>
-              <ProgressRow percent={s.percent} />
+              {s && <ProgressRow percent={s.percent} />}
               <Text style={styles.small}>
-                Next milestone: {s.next ? naira(s.next.amount) : 'Goal reached'}
+                Next milestone: {s ? (s.next ? naira(s.next.amount) : s.goal ? 'Goal reached' : 'Set a goal to see milestones') : '—'}
               </Text>
-              <Text style={[styles.small, { marginTop: 4 }]}>Monthly plan: {naira(s.monthlyPlan)}</Text>
+              <Text style={[styles.small, { marginTop: 4 }]}>Savings plan: {s ? s.savingPlan : '—'}</Text>
               <Pressable style={styles.planBtn} onPress={() => setShowBudget(true)} accessibilityRole="button">
                 <Text style={styles.planBtnText}>View Savings Plan</Text>
               </Pressable>
@@ -73,7 +88,7 @@ export default function Money() {
             {/* Milestones */}
             <SectionTitle>Savings Milestones</SectionTitle>
             <Card style={{ paddingVertical: 4 }}>
-              {s.milestones.map((m, i) => (
+              {(s?.milestones ?? []).map((m, i) => (
                 <View key={m.percent} style={[styles.msRow, i > 0 && styles.divider]}>
                   {m.reached ? (
                     <View style={styles.msDone}>
@@ -90,13 +105,13 @@ export default function Money() {
 
             {/* Recent activity */}
             <SectionTitle>Recent Activity</SectionTitle>
-            <ActivityList items={activities} />
+            {s?.activities.length ? (
+              <ActivityList items={s.activities} />
+            ) : (
+              <Text style={styles.small}>{s ? 'No contributions recorded yet.' : loading ? 'Loading activity…' : 'Activity is unavailable until your account loads.'}</Text>
+            )}
           </>
-        ) : (
-          <Card style={styles.soon}>
-            <Text style={styles.soonText}>{segment} is coming soon</Text>
-          </Card>
-        )}
+        ) : null}
       </ScrollView>
     </SafeAreaView>
   );
@@ -123,6 +138,7 @@ const styles = StyleSheet.create({
   amount: { fontSize: 24, fontWeight: '800', color: colors.ink },
   amountOf: { fontSize: 12, color: colors.muted, marginBottom: 3 },
   small: { fontSize: 11, color: colors.muted, marginTop: 10 },
+  loadError: { fontSize: 12, color: colors.error, marginTop: 10 },
   planBtn: {
     height: 38,
     borderRadius: 8,

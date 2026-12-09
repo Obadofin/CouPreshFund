@@ -8,12 +8,12 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthButton, AuthField, BrandLogo, InputRef } from '../components/auth';
 import { colors } from '../constants/colors';
+import { ApiError } from '../lib/api';
 import { login } from '../lib/auth';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -40,10 +40,22 @@ export default function Login() {
 
     setLoading(true);
     try {
-      await login(email.trim(), password);
+      const result = await login(email.trim(), password);
+      if (result.verificationRequired) {
+        setFormError(
+          'This email is registered but still needs verification. Go to Create Account and use the same email to open the verification step.',
+        );
+        return;
+      }
       router.replace('/tabs/home');
-    } catch {
-      setFormError('Wrong email or password. Please try again.');
+    } catch (reason: unknown) {
+      setFormError(
+        reason instanceof ApiError && reason.status
+          ? `${reason.message} (HTTP ${reason.status})`
+          : reason instanceof Error
+            ? reason.message
+            : 'Could not sign in. Please try again.',
+      );
     } finally {
       setLoading(false);
     }
