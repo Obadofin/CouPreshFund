@@ -132,6 +132,57 @@ test('admin can suspend a student, bumping their session version and auditing th
   });
 });
 
+test('admin can delete student and guardian accounts with audit records', async () => {
+  const admin = { id: 'admin-id', role: 'admin', authVersion: 0, isActive: true };
+  const student = { id: 'student-id', destroy: async () => { student.deleted = true; } };
+  const guardian = { id: 'guardian-id', destroy: async () => { guardian.deleted = true; } };
+  const audit = [];
+  const token = jwt.sign({
+    id: admin.id,
+    type: 'admin',
+    role: admin.role,
+    authVersion: admin.authVersion,
+  }, process.env.JWT_SECRET);
+  const app = createApp({
+    adminModels: {
+      AdminModel: { findByPk: async () => admin },
+      AuditModel: { create: async (entry) => audit.push(entry) },
+    },
+    studentModels: { StudentModel: { findByPk: async (id) => (id === student.id ? student : null) } },
+    guardianModels: { GuardianModel: { findByPk: async (id) => (id === guardian.id ? guardian : null) } },
+  });
+
+  await withServer(app, async (baseUrl) => {
+    const headers = { Authorization: `Bearer ${token}` };
+    const studentResponse = await fetch(`${baseUrl}/api/v1/admin/users/${student.id}`, {
+      method: 'DELETE',
+      headers,
+    });
+    assert.equal(studentResponse.status, 200);
+    assert.equal(student.deleted, true);
+
+    const guardianResponse = await fetch(`${baseUrl}/api/v1/admin/guardians/${guardian.id}`, {
+      method: 'DELETE',
+      headers,
+    });
+    assert.equal(guardianResponse.status, 200);
+    assert.equal(guardian.deleted, true);
+
+    assert.deepEqual(audit.map(({ action, resourceType, resourceId }) => ({
+      action, resourceType, resourceId,
+    })), [
+      { action: 'student.deleted', resourceType: 'student', resourceId: student.id },
+      { action: 'guardian.deleted', resourceType: 'guardian', resourceId: guardian.id },
+    ]);
+
+    const missing = await fetch(`${baseUrl}/api/v1/admin/users/missing-id`, {
+      method: 'DELETE',
+      headers,
+    });
+    assert.equal(missing.status, 404);
+  });
+});
+
 test('learning content validation rejects malformed drafts', async () => {
   const admin = { id: 'admin-id', role: 'content_manager', authVersion: 0, isActive: true };
   const token = jwt.sign({

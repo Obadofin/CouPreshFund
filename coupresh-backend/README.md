@@ -126,6 +126,7 @@ not use an admin account as a general test user.
 | `GET` | `/api/v1/admin/overview` | Platform counts and savings summary |
 | `GET` | `/api/v1/admin/users` | Search and list student accounts |
 | `PATCH` | `/api/v1/admin/users/:studentId/status` | Activate or suspend a student account |
+| `DELETE` | `/api/v1/admin/users/:studentId` | Permanently delete a student account and associated data |
 | `GET`, `POST` | `/api/v1/admin/content` | List or create learning lessons |
 | `PUT`, `DELETE` | `/api/v1/admin/content/:contentId` | Update or delete a learning lesson |
 | `GET`, `POST` | `/api/v1/admin/milestones` | List or create platform milestone definitions |
@@ -136,6 +137,7 @@ not use an admin account as a general test user.
 | `GET`, `POST` | `/api/v1/admin/campaigns/:campaignId/suppressions` | List suppressions or suppress a student |
 | `DELETE` | `/api/v1/admin/campaigns/:campaignId/suppressions/:studentId` | Restore a student to a campaign |
 | `GET` | `/api/v1/admin/guardians` | List guardian accounts |
+| `DELETE` | `/api/v1/admin/guardians/:guardianId` | Permanently delete a guardian account |
 | `POST` | `/api/v1/admin/guardians/:guardianId/rewards` | Award guardian reward points with a recorded reason |
 | `GET` | `/api/v1/admin/audit-log` | Review recent administrative actions |
 

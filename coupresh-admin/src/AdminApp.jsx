@@ -167,6 +167,7 @@ function AdminApp() {
         {busy && <p className="busy-indicator" role="status">Saving…</p>}
         <Section
           action={action}
+          busy={busy}
           data={data}
           error={error}
           refresh={() => setRefresh((value) => value + 1)}
@@ -177,7 +178,7 @@ function AdminApp() {
   )
 }
 
-function Section({ section, data, action, refresh }) {
+function Section({ section, data, action, busy, refresh }) {
   if (!data) return <p className="loading">Loading…</p>
   if (section === 'overview') {
     const values = data.overview || {}
@@ -190,11 +191,11 @@ function Section({ section, data, action, refresh }) {
       </div>
     )
   }
-  if (section === 'users') return <Users users={data.users || []} action={action} />
+  if (section === 'users') return <Users users={data.users || []} action={action} busy={busy} />
   if (section === 'content') return <Content content={data.content || []} action={action} />
   if (section === 'milestones') return <Milestones milestones={data.milestones || []} action={action} />
   if (section === 'campaigns') return <Campaigns campaigns={data.campaigns || []} action={action} />
-  if (section === 'guardians') return <Guardians guardians={data.guardians || []} action={action} refresh={refresh} />
+  if (section === 'guardians') return <Guardians guardians={data.guardians || []} action={action} busy={busy} refresh={refresh} />
   return <Audit entries={data.entries || []} />
 }
 
@@ -202,7 +203,7 @@ function Metric({ label, value }) {
   return <article className="metric-card"><span>{label}</span><strong>{value ?? '—'}</strong></article>
 }
 
-function Users({ users, action }) {
+function Users({ users, action, busy }) {
   return (
     <section className="panel">
       <h2>Student accounts</h2>
@@ -211,12 +212,26 @@ function Users({ users, action }) {
           <tbody>{users.map((user) => (
             <tr key={user.id}>
               <td data-label="Name">{user.fullName}</td><td data-label="Email">{user.email}</td><td data-label="Status"><span className={`status ${user.accountStatus}`}>{user.accountStatus}</span></td>
-              <td><button className="small-button" onClick={() => action(`/admin/users/${user.id}/status`, {
-                method: 'PATCH',
-                body: JSON.stringify({ status: user.accountStatus === 'active' ? 'suspended' : 'active' }),
-              }, 'Student account status updated.')} type="button">
-                {user.accountStatus === 'active' ? 'Suspend' : 'Reactivate'}
-              </button></td>
+              <td className="actions">
+                <button className="small-button" disabled={busy} onClick={() => action(`/admin/users/${user.id}/status`, {
+                  method: 'PATCH',
+                  body: JSON.stringify({ status: user.accountStatus === 'active' ? 'suspended' : 'active' }),
+                }, 'Student account status updated.')} type="button">
+                  {user.accountStatus === 'active' ? 'Suspend' : 'Reactivate'}
+                </button>
+                <button
+                  className="small-button danger"
+                  disabled={busy}
+                  onClick={() => {
+                    if (window.confirm(`Permanently delete ${user.fullName} (${user.email}) and all associated data? This cannot be undone.`)) {
+                      action(`/admin/users/${user.id}`, { method: 'DELETE' }, 'Student account deleted.')
+                    }
+                  }}
+                  type="button"
+                >
+                  Delete account
+                </button>
+              </td>
             </tr>
           ))}</tbody></table></div>
       )}
@@ -487,7 +502,7 @@ function Campaigns({ campaigns, action }) {
   )
 }
 
-function Guardians({ guardians, action }) {
+function Guardians({ guardians, action, busy }) {
   const [selectedId, setSelectedId] = useState('')
   const [points, setPoints] = useState('10')
   const [reason, setReason] = useState('')
@@ -514,7 +529,22 @@ function Guardians({ guardians, action }) {
       </section>
       <section className="panel"><h2>Guardians ({guardians.length})</h2>
         <div className="item-list">{guardians.map((guardian) => (
-          <article className="item-row" key={guardian.id}><div><strong>{guardian.fullName}</strong><p>{guardian.email}</p></div></article>
+          <article className="item-row" key={guardian.id}>
+            <div><strong>{guardian.fullName}</strong><p>{guardian.email}</p></div>
+            <button
+              className="small-button danger"
+              disabled={busy}
+              onClick={async () => {
+                if (window.confirm(`Permanently delete ${guardian.fullName} (${guardian.email})? This cannot be undone.`)) {
+                  const deleted = await action(`/admin/guardians/${guardian.id}`, { method: 'DELETE' }, 'Guardian account deleted.')
+                  if (deleted && selectedId === guardian.id) setSelectedId('')
+                }
+              }}
+              type="button"
+            >
+              Delete guardian
+            </button>
+          </article>
         ))}</div>
       </section>
     </div>

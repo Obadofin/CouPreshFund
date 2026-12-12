@@ -62,7 +62,7 @@ test('serves interactive API documentation and a complete OpenAPI document', asy
     assert.equal(document.servers[0].url, '/');
     const operationCount = Object.values(document.paths)
       .reduce((total, path) => total + Object.keys(path).length, 0);
-    assert.equal(operationCount, 74);
+    assert.equal(operationCount, 76);
     assert.deepEqual(
       document.paths['/api/v1/auth/register'].post.requestBody.content['application/json'].example,
       {

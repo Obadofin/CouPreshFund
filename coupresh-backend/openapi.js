@@ -572,6 +572,11 @@ const paths = {
       example: { users: [{ id: id.example, fullName: 'Alex Student', email: 'student@example.com', phone: null, accountStatus: 'active', createdAt: dateTime.example }], pagination: { total: 1, limit: 50, offset: 0 } },
     }),
   },
+  '/api/v1/admin/users/{studentId}': {
+    delete: op('Administration', 'Delete a student account and associated records', {
+      security: true, example: { message: 'Student account deleted' },
+    }),
+  },
   '/api/v1/admin/users/{studentId}/status': {
     patch: op('Administration', 'Change student account status', {
       security: true, body: 'adminStatus', requestExample: { status: 'suspended' },
@@ -638,6 +643,11 @@ const paths = {
   },
   '/api/v1/admin/guardians': {
     get: op('Administration', 'List guardian accounts', { security: true, example: { guardians: [{ id: id.example, fullName: 'Jordan Guardian', email: 'guardian@example.com', createdAt: dateTime.example }] } }),
+  },
+  '/api/v1/admin/guardians/{guardianId}': {
+    delete: op('Administration', 'Delete a guardian account', {
+      security: true, example: { message: 'Guardian account deleted' },
+    }),
   },
   '/api/v1/admin/guardians/{guardianId}/rewards': {
     post: op('Administration', 'Award guardian reward points', {

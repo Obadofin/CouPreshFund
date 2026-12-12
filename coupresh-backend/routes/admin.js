@@ -169,6 +169,19 @@ const createAdminRouter = ({
     },
   );
 
+  router.delete('/users/:studentId', requireAdminRoles('super_admin', 'admin'), async (req, res) => {
+    try {
+      const student = await StudentModel.findByPk(req.params.studentId);
+      if (!student) return res.status(404).json({ message: 'Student not found' });
+      await student.destroy();
+      await logAction(req, 'student.deleted', 'student', student.id);
+      return res.json({ message: 'Student account deleted' });
+    } catch (error) {
+      console.error('Deleting student account failed:', error.message);
+      return res.status(500).json({ message: 'Could not delete student account' });
+    }
+  });
+
   router.get('/content', requireAdminRoles('super_admin', 'admin', 'content_manager'), async (req, res) => {
     try {
       const content = await ContentModel.findAll({ order: [['updatedAt', 'DESC']] });
@@ -322,6 +335,19 @@ const createAdminRouter = ({
     } catch (error) {
       console.error('Listing guardians failed:', error.message);
       return res.status(500).json({ message: 'Could not load guardians' });
+    }
+  });
+
+  router.delete('/guardians/:guardianId', requireAdminRoles('super_admin', 'admin'), async (req, res) => {
+    try {
+      const guardian = await GuardianModel.findByPk(req.params.guardianId);
+      if (!guardian) return res.status(404).json({ message: 'Guardian not found' });
+      await guardian.destroy();
+      await logAction(req, 'guardian.deleted', 'guardian', guardian.id);
+      return res.json({ message: 'Guardian account deleted' });
+    } catch (error) {
+      console.error('Deleting guardian account failed:', error.message);
+      return res.status(500).json({ message: 'Could not delete guardian account' });
     }
   });
 
